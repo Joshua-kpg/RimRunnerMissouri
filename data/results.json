@@ -18942,6 +18942,21 @@
    "state": "applied",
    "winner": "home"
   },
+  "c40ca3bd-7f98-40be-aa71-2c418edf0dbd": {
+   "awayMp": "b85998ce-05ce-4d0f-896a-7aaaee172c83",
+   "awayScore": 67,
+   "date": "2026-12-23",
+   "forfeit": false,
+   "gameId": "mo26-x547",
+   "gameType": "non-conference",
+   "homeMp": "d9ad9cae-580c-41df-84c8-1f209fc1a55c",
+   "homeScore": 37,
+   "neutral": false,
+   "source": "scores-page",
+   "state": "applied",
+   "verified": true,
+   "winner": "away"
+  },
   "c41c5a38-57fc-4eb9-a895-6cb32ca48318": {
    "awayMp": "f79b6e59-46b9-45bb-9328-40544812987e",
    "awayScore": 34,
