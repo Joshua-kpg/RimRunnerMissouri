@@ -356,6 +356,36 @@ def merge(site, ledger, finals):
         if f["date"] < VHSL_FIRST_CONTEST and any((site.slug2team.get(site.mp2slug.get(m)) or {}).get("division", 99) <= 6 for m in (f["homeMp"], f["awayMp"])):
             c["ignored"] += 1; continue
         key = (frozenset((f["homeMp"], f["awayMp"])), f["date"])
+        previous = L.get(f["contestId"])
+        if previous and previous.get("state") == "ignored" and previous.get("duplicateOf"):
+            c["ignored"] += 1
+            continue
+        if not previous or previous.get("state") != "ignored":
+            scores = {f["homeMp"]: f["homeScore"], f["awayMp"]: f["awayScore"]}
+            duplicate = None
+            for other_id, other in L.items():
+                if other_id == f["contestId"] or other.get("state") not in ("applied", "unlisted", "pending"):
+                    continue
+                if frozenset((other["homeMp"], other["awayMp"])) != key[0]:
+                    continue
+                if abs((dt.date.fromisoformat(other["date"]) - dt.date.fromisoformat(f["date"])).days) > 7:
+                    continue
+                if scores == {other["homeMp"]: other["homeScore"], other["awayMp"]: other["awayScore"]}                         and bool(f["forfeit"]) == bool(other["forfeit"]):
+                    fw = f["homeMp"] if f["winner"] == "home" else f["awayMp"] if f["winner"] == "away" else "tie"
+                    ow = other["homeMp"] if other["winner"] == "home" else other["awayMp"] if other["winner"] == "away" else "tie"
+                    if fw == ow:
+                        duplicate = other_id
+                        break
+            if duplicate and (not previous or previous.get("state") == "pending"):
+                e = dict(previous or {})
+                e.update({k: f[k] for k in ("date", "homeMp", "awayMp", "homeScore", "awayScore", "winner", "forfeit")})
+                e.update(state="ignored", duplicateOf=duplicate, reason="duplicate final", source=f["source"])
+                e.setdefault("neutral", f.get("neutral"))
+                e.pop("gameId", None)
+                L[f["contestId"]] = e
+                c["dup"] += 1
+                log(f"  dup: {f['contestId']} same result as {duplicate} (kept existing)")
+                continue
         if key in pairdate and pairdate[key] != f["contestId"]:
             c["dup"] += 1; log(f"  dup: {f['contestId']} same pair+date as {pairdate[key]} (kept first)"); continue
         core = ("date", "homeMp", "awayMp", "homeScore", "awayScore", "winner", "forfeit")
@@ -416,7 +446,8 @@ def find_game(site, e, cid, claimed):
     same = [g for g in site.games if {g["homeId"], g["awayId"]} == pair and g["date"] == e["date"] and free(g)]
     if same:
         return same[0], "pair+date"
-    byc = [g for g in site.games if g.get("maxprepsContestId") == cid and free(g)]
+    byc = [g for g in site.games if g.get("maxprepsContestId") == cid and free(g)
+           and {g["homeId"], g["awayId"]} == pair]
     if byc:
         return byc[0], "contest-id (rescheduled)"
     d0 = dt.date.fromisoformat(e["date"])
@@ -445,7 +476,11 @@ def apply(site, ledger):
                     log(f"  rescheduled: {g['id']} {g['awayId']} @ {g['homeId']} {g['date']} -> {e['date']} ({how})")
                     stats["rescheduled"] += 1
             elif e.get("verified"):
-                n = 1 + sum(1 for x in site.games if x["id"].startswith(prefix + "x"))
+                used_ids = [x["id"] for x in site.games] + [
+                    v.get(field) for v in ledger["finals"].values() for field in ("gameId", "previousGameId") if v.get(field)]
+                nums = [int(x[len(prefix) + 1:]) for x in used_ids
+                        if x.startswith(prefix + "x") and x[len(prefix) + 1:].isdigit()]
+                n = 1 + max(nums, default=0)
                 hs, as_ = site.mp2slug[e["homeMp"]], site.mp2slug[e["awayMp"]]
                 g = {"id": f"{prefix}x{n:03d}", "date": e["date"], "homeId": hs, "awayId": as_, "homeScore": None,
                      "awayScore": None, "status": "scheduled", "predictedHome": 0, "predictedAway": 0, "homeWinPct": 0.5,
